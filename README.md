@@ -28,6 +28,7 @@ Options:
 | `--models-per-gpu N` | 1 | How many detection models a GPU holds before the one used least lately is freed. |
 | `--read-ahead N` | 1 | Requests a connection has read beyond those being worked on. |
 | `--preparing-threads N` | up to 8 | Threads scaling frames down for the model. |
+| `--cpu-threads N` | torch's own choice | Threads a model on the CPU runs on, leaving the rest of the machine free. |
 
 Setting `DETECTION_SERVER_GPU_SHARE=0.3` holds it to that share of each GPU's memory, so that a
 second server on the same GPUs runs out of memory before it takes what the first one uses.

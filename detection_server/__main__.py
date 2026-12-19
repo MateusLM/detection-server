@@ -51,7 +51,12 @@ def main() -> None:
                         help="the requests of a connection read beyond those being worked on")
     parser.add_argument("--preparing-threads", type=int, default=defaults.preparing_threads,
                         help="the threads scaling frames down for the model")
+    parser.add_argument("--cpu-threads", type=int, default=None,
+                        help="the threads a model on the CPU runs on, leaving the rest to the machine; "
+                             "torch's own choice when not said")
     args = parser.parse_args()
+    if args.cpu_threads:
+        torch.set_num_threads(args.cpu_threads)
     settings = Settings(gpus=args.gpus, models_per_gpu=args.models_per_gpu, read_ahead=args.read_ahead,
                         preparing_threads=args.preparing_threads)
     logger.info("detection-server {}, weights in {}", __version__, args.models)
