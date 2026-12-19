@@ -1,0 +1,57 @@
+[project]
+name = "detection-server"
+version = "1.0.0"
+description = "Ultralytics YOLO behind a Unix socket: pictures in, boxes out."
+readme = "README.md"
+authors = [{ name = "Mateus Líbano Monteiro" }]
+license = "AGPL-3.0-only"
+license-files = ["LICENSE"]
+requires-python = ">=3.11,<3.12"
+# Pinned exactly where they decide what the model finds: a change to any of them can change
+# the boxes, to their last digits or more. Raise one deliberately, and compare the boxes on
+# real footage before and after.
+dependencies = [
+    "ultralytics==8.4.194",
+    "torch==2.7.1",
+    "torchvision==0.22.1",
+    "numpy==1.26.4",
+    "opencv-python==4.11.0.86",
+    "pydantic>=2.12,<3",
+    "loguru>=0.7",
+]
+
+[project.optional-dependencies]
+# Building TensorRT engines (Linux, NVIDIA): multi-GB, and PyTorch is used without them.
+tensorrt = ["onnx>=1.12", "onnxslim>=0.1.71", "onnxruntime-gpu>=1.16,<=1.23.2", "tensorrt-cu12>=10,<11"]
+
+[project.scripts]
+detection-server = "detection_server.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.16", "mypy>=2.3"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["detection_server"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--tb=short -q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.mypy]
+python_version = "3.11"
+files = ["detection_server"]
+ignore_missing_imports = true
