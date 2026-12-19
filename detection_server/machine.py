@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -11,7 +10,7 @@ import torch
 from ultralytics.utils.downloads import GITHUB_ASSETS_NAMES
 
 from detection_server import __version__
-from detection_server.models import Gpus
+from detection_server.models import Gpus, tensorrt_installed
 from detection_server.protocol import PROTOCOL, Status, Versions
 
 #: The weights files the models folder may hold.
@@ -25,8 +24,7 @@ NOT_DETECTORS = ("seg", "cls", "pose", "world", "oiv7", "sam", "nas", "rtdetr", 
 def status(folder: Path, gpus: Gpus) -> Status:
     """The server as it is now, working on *gpus* with the weights in *folder*."""
     return Status(protocol=PROTOCOL, versions=_versions(), gpus=gpus.names,
-                  # Looked for, not imported: importing it is slow and can fail noisily.
-                  tensorrt=importlib.util.find_spec("tensorrt") is not None,
+                  tensorrt=tensorrt_installed(),
                   weights=weights_in(folder), fetchable=fetchable())
 
 

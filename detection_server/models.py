@@ -12,6 +12,7 @@ threads, and gives it back for the next.
 from __future__ import annotations
 
 import gc
+import importlib.util
 import os
 import os.path as osp
 import shutil
@@ -190,6 +191,10 @@ class Models:
             logger.warning("No GPU to run {} on: on the CPU", model.weights)
         if on is On.CPU:
             return model.model_copy(update={"on": on, "fp16": False, "tensorrt": False, "gpu": None})
+        if model.tensorrt and not tensorrt_installed():
+            # Ultralytics, asked to export without it, installs it: never behind the server's back.
+            logger.warning("TensorRT is not installed: {} runs through PyTorch", model.weights)
+            return model.model_copy(update={"tensorrt": False})
         return model
 
     def _on(self, gpu: Gpu, model: Model, settled: Model) -> LoadedModel:
@@ -204,6 +209,11 @@ class Models:
             found = gpu.held[model] = load(settled, self.folder, gpu)
         gpu.held.move_to_end(model)
         return found
+
+
+def tensorrt_installed() -> bool:
+    """Whether TensorRT engines can be built: looked for, not imported, which is slow and can fail noisily."""
+    return importlib.util.find_spec("tensorrt") is not None
 
 
 def load(model: Model, folder: Path, gpu: Gpu | None = None) -> LoadedModel:

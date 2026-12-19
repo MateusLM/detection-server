@@ -150,6 +150,11 @@ class TestTheModels:
     def test_without_a_gpu_a_model_runs_on_the_cpu_in_full_precision(self, tmp_path):
         assert Models(tmp_path, Gpus([])).resolved(Model(weights="a.pt", on=On.GPU, fp16=True, tensorrt=True)) == CPU
 
+    def test_tensorrt_asked_for_without_it_installed_runs_through_pytorch(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(models_module, "tensorrt_installed", lambda: False)
+        asked = GPU.model_copy(update={"tensorrt": True})
+        assert Models(tmp_path, Gpus([0])).resolved(asked) == GPU
+
     def test_unloading_the_gpus_loads_them_again_next_time(self, loads, tmp_path):
         models = Models(tmp_path, Gpus([0, 1]))
         models.loaded(GPU)
