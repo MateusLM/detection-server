@@ -1,6 +1,6 @@
 [project]
 name = "detection-server"
-version = "1.0.0"
+version = "1.0.1"
 description = "Ultralytics YOLO behind a Unix socket: pictures in, boxes out."
 readme = "README.md"
 authors = [{ name = "Mateus Líbano Monteiro" }]

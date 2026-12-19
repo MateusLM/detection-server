@@ -5,4 +5,4 @@ taught and asked (detection_server.protocol). The server knows nothing of what i
 with the answers.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
