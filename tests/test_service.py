@@ -291,6 +291,29 @@ class TestOverTheSocket:
         assert got == [(width, height) for height, width in sizes]
         assert all(len(gpu.held[GPU].predictor.fed) > 1 for gpu in server.gpus.all), "both GPUs at work"
 
+    def test_a_connections_detections_on_the_cpu_are_worked_on_one_at_a_time(self, serving, monkeypatch):
+        path, server = serving
+        at_once, most = [0], [0]
+        real_answer = server.answer
+
+        def answer(received):
+            at_once[0] += 1
+            most[0] = max(most[0], at_once[0])
+            time.sleep(0.05)
+            try:
+                return real_answer(received)
+            finally:
+                at_once[0] -= 1
+
+        monkeypatch.setattr(server, "answer", answer)
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(path))
+            for _ in range(4):
+                shapes, parts = picture_parts([np.zeros((10, 20, 3), np.uint8)])
+                send(client, Detect(model=CPU, frames=shapes), parts)
+            answers = [answer_of(receive(client)[0], Detected) for _ in range(4)]
+        assert all(isinstance(a, Detected) for a in answers) and most[0] == 1
+
     def test_anything_else_waits_for_the_detections_before_it(self, serving, monkeypatch):
         path, server = serving
         server.models.loaded(GPU)

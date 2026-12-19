@@ -2,11 +2,13 @@
 (detection_server.protocol).
 
 A connection's requests are read as they come, up to ``read_ahead`` beyond those being worked on,
-and the frames of a detection scaled down as they arrive. Detections are worked on side by side,
-one a GPU, each answered in its turn: a client that keeps several batches waiting for their
-answers (``Loaded.at_once`` and one more) has every GPU at work, and the next batch made ready
-while they are. Any other request waits for those before it to be done, and those after it for
-it: a model freed, loaded or taught never runs beside a detection asked before it.
+and the frames of a detection scaled down as they arrive. Detections on the GPUs are worked on side
+by side, one a GPU, each answered in its turn: a client that keeps several batches waiting for their
+answers (``Loaded.at_once`` and one more) has every GPU at work, and the next batch made ready while
+they are. On the CPU a connection's detections are worked on one at a time, the cores not split
+between them; other connections each have a model of their own. Any other request waits for those
+before it to be done, and those after it for it: a model freed, loaded or taught never runs beside a
+detection asked before it.
 
 Nothing is asked but what the protocol says; anything else is answered as a bad request. The
 socket is the user's alone (0600), in the user's runtime folder unless told otherwise.
@@ -22,6 +24,7 @@ from collections import deque
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from enum import StrEnum, auto
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +51,7 @@ from detection_server.protocol import (
     Fitted,
     Interpolation,
     Load,
+    On,
     Op,
     ProtocolError,
     Request,
@@ -63,6 +67,18 @@ from detection_server.protocol import (
 
 #: What a request is answered with: its answer, and the payload that goes with it.
 Answering = tuple[Answer | Failure, Sequence[np.ndarray]]
+
+
+class Turn(StrEnum):
+    """How a request is worked on beside a connection's others."""
+
+    #: Beside those before and after it: a detection on the GPUs, a GPU each.
+    SIDE_BY_SIDE = auto()
+    #: After the connection's others of its kind, while the next are read: a detection on the CPU,
+    #: the cores not split between them.
+    IN_ORDER = auto()
+    #: Alone: after every one before it, and before any after it is read.
+    ALONE = auto()
 
 
 @dataclass(frozen=True)
@@ -89,11 +105,7 @@ class Received:
     refused: Failure | None = None
     frames: list[np.ndarray] | None = None
     prepared: list[Future[np.ndarray | None]] | None = None
-
-    @property
-    def side_by_side(self) -> bool:
-        """Whether it may be worked on beside those before and after it: a detection."""
-        return isinstance(self.request, Detect)
+    turn: Turn = Turn.ALONE
 
 
 class Server:
@@ -136,11 +148,13 @@ class Server:
         one_size = len({frame.shape for frame in frames}) == 1
         prepared = [self._preparing.submit(found.predictor.prepare, frame) for frame in frames] \
             if found is not None and one_size else None
-        return Received(request, payload, frames=frames, prepared=prepared)
+        turn = Turn.SIDE_BY_SIDE if self.models.resolved(request.model).on is On.GPU else Turn.IN_ORDER
+        return Received(request, payload, frames=frames, prepared=prepared, turn=turn)
 
-    def work_on(self, received: Received) -> Future[Answering]:
-        """The request *received* being answered, on a thread of the server's."""
-        return self._working.submit(self.answer, received)
+    def work_on(self, received: Received, in_order: ThreadPoolExecutor | None = None) -> Future[Answering]:
+        """The request *received* being answered, on a thread of the server's, or *in_order* after
+        the others there."""
+        return (in_order or self._working).submit(self.answer, received)
 
     def answer(self, received: Received) -> Answering:
         """The request *received* done, or why it could not be."""
@@ -264,23 +278,25 @@ def _listening(path: Path) -> socket.socket:
 
 
 def _converse(server: Server, connection: socket.socket) -> None:
-    """Read *connection*'s requests as they come and set them to be worked on, in turn or side by
-    side (see the module); their answers sent in order by a thread of their own, until it closes."""
+    """Read *connection*'s requests as they come and set them to be worked on as their turn says
+    (:class:`Turn`); their answers sent in order by a thread of their own, until it closes."""
     answers: queue.Queue[Future[Answering] | None] = queue.Queue(
         maxsize=server.models.at_once + server.settings.read_ahead)
     sending = threading.Thread(target=_send_in_order, args=(connection, answers), daemon=True, name="sending")
     sending.start()
+    in_order = ThreadPoolExecutor(1, thread_name_prefix="in-order")
     working: deque[Future[Answering]] = deque()
     with connection:
         try:
             while (message := receive(connection)) is not None:
                 received = server.received(*message)
-                if not received.side_by_side:
-                    wait(working)  # in turn: after those before it
+                alone = received.turn is Turn.ALONE
+                if alone:
+                    wait(working)  # after every one before it
                     working.clear()
-                answer = server.work_on(received)
-                if not received.side_by_side:
-                    wait([answer])  # and before those after it
+                answer = server.work_on(received, in_order if received.turn is Turn.IN_ORDER else None)
+                if alone:
+                    wait([answer])  # and before any after it
                 working.append(answer)
                 while working and working[0].done():
                     working.popleft()
@@ -290,6 +306,7 @@ def _converse(server: Server, connection: socket.socket) -> None:
         finally:
             answers.put(None)
             sending.join()
+            in_order.shutdown(wait=False)
 
 
 def _send_in_order(connection: socket.socket, answers: queue.Queue[Future[Answering] | None]) -> None:
